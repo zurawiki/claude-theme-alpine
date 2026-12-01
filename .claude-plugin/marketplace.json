@@ -1,0 +1,5 @@
+{
+  "name": "alpine-christmas-theme",
+  "owner": { "name": "zurawiki" },
+  "plugins": [{ "name": "christmas", "source": "./" }]
+}
