@@ -27,18 +27,18 @@ Or, without installing, point Claude Code at the folder in `~/.claude/settings.j
 
 ## Install from GitHub
 
-If this repository is pushed to GitHub, at the prompt of a terminal session:
+At the prompt of a terminal session:
 
 ```
-/plugin install christmas --marketplace <owner>/<repo>
+/plugin install christmas --marketplace zurawiki/claude-theme-alpine
 ```
 
 From a shell:
 
 ```bash
-claude plugin install christmas --marketplace <owner>/<repo>
+claude plugin install christmas --marketplace zurawiki/claude-theme-alpine
 ```
 
-In the desktop app: click + next to the prompt box, then Plugins, Add marketplace with `<owner>/<repo>`, then Add plugin.
+In the desktop app: click + next to the prompt box, then Plugins, Add marketplace with `zurawiki/claude-theme-alpine`, then Add plugin.
 
-A private repository installs only for people who can read it on GitHub and whose machine already holds a git credential for github.com.
+This repository is private: it installs only for people who can read it on GitHub and whose machine already holds a git credential for github.com (an SSH key, or `gh auth login` then `gh auth setup-git`).
