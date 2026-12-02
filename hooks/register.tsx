@@ -243,28 +243,33 @@ function signs(): string {
 
 const trailScale = (y: number) => 0.55 + ((y - 185) / 710) * 1.0
 
-function skierKeyframes(name: string, points: readonly Point[]): string {
+const fmt2 = (n: number) => n.toFixed(2).replace(/\.?0+$/, '')
+const pose = ([x, y]: Point, facing: number) => {
+  const s = trailScale(y)
+  return `transform:translate(${fmt(x)}px,${fmt(y)}px) scale(${fmt2(facing * s)},${fmt2(s)})`
+}
+
+function skierKeyframes(name: string, trail: readonly Point[]): string {
+  const points = trail.filter((_, i) => i % 2 === 0 || i === trail.length - 1)
   const lengths = [0]
   for (let i = 1; i < points.length; i++) {
     lengths.push(lengths[i - 1]! + Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]))
   }
   const total = lengths[lengths.length - 1]!
-  let facing = 1
-  const frames: string[] = []
-  points.forEach(([x, y], i) => {
-    const ahead = points[Math.min(points.length - 1, i + 1)]!
-    const dx = ahead[0] - x
-    if (Math.abs(dx) > 0.5) {
-      facing = Math.sign(dx)
-    }
+  let facing = Math.sign(points[1]![0] - points[0]![0]) || 1
+  const frames: string[] = [`0%{${pose(points[0]!, facing)};opacity:0}`]
+  points.forEach((point, i) => {
     const pct = 4 + (lengths[i]! / total) * 92
-    const s = trailScale(y)
-    frames.push(`${fmt(pct)}%{transform:translate(${fmt(x)}px,${fmt(y)}px) scale(${fmt(facing * s)},${fmt(s)});opacity:1}`)
+    const dx = points[Math.min(points.length - 1, i + 1)]![0] - point[0]
+    const turned = Math.abs(dx) > 0.5 && Math.sign(dx) !== facing
+    if (turned) {
+      frames.push(`${fmt2(pct - 0.05)}%{${pose(point, facing)};opacity:1}`)
+      facing = -facing
+    }
+    frames.push(`${fmt2(pct)}%{${pose(point, facing)};opacity:1}`)
   })
-  const [first, last] = [frames[0]!, frames[frames.length - 1]!]
-  const start = first.replace(/^[\d.]+%/, '0%').replace('opacity:1', 'opacity:0')
-  const end = last.replace(/^[\d.]+%/, '100%').replace('opacity:1', 'opacity:0')
-  return `@keyframes ${name}{${start}${frames.join('')}${end}}`
+  frames.push(`100%{${pose(points[points.length - 1]!, facing)};opacity:0}`)
+  return `@keyframes ${name}{${frames.join('')}}`
 }
 
 const SKIER = `<path class="skis" d="M-14 12L14 7" stroke-width="2.4"/>
@@ -281,10 +286,11 @@ const SKIER_RUNS = [
 
 function skiers(): { keyframes: string; markup: string } {
   const keyframes = SKIER_RUNS.map(run => skierKeyframes(`run-${run.trail}`, TRAILS.find(t => t.id === run.trail)!.points)).join('')
-  const markup = SKIER_RUNS.map(
-    (run, i) =>
-      `<g class="skier ${run.jacket}" style="animation:run-${run.trail} ${run.seconds}s linear infinite;animation-delay:-${i * 7}s">${SKIER}</g>`,
-  ).join('')
+  const markup = SKIER_RUNS.map((run, i) => {
+    const points = TRAILS.find(t => t.id === run.trail)!.points
+    const rest = points[Math.round(points.length * (0.3 + i * 0.2))]!
+    return `<g class="${run.jacket}" style="${pose(rest, 1)};animation:run-${run.trail} ${run.seconds}s linear infinite;animation-delay:-${i * 7}s">${SKIER}</g>`
+  }).join('')
   return { keyframes, markup }
 }
 
@@ -436,7 +442,6 @@ const SCENE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${H
 .jacket{fill:none;stroke-linecap:round}.helmet{fill:#f2f4f7}
 .jacket-red .jacket{stroke:#d62839}.jacket-blue .jacket{stroke:#1f6fb2}.jacket-gold .jacket{stroke:#e0a815}
 .jacket-red .helmet{fill:#1b2633}.jacket-gold .helmet{fill:#d62839}
-.skier{opacity:0}
 .cable,.hanger{stroke:#3b4652;fill:none}.tower{stroke:#5b6672}.station{fill:#8a5a3c}
 .cabin{fill:#c8102e}.cabin-window{fill:#dfeaf3}
 .ground{fill:#ffffff}.pine{fill:#2a5e45}.tree-snow{fill:#ffffff}.trunk{fill:#6b4a33}
@@ -454,6 +459,7 @@ const SCENE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${H
 ${RUNS.keyframes}
 ${CHAIRLIFT.keyframes}
 ${GONDOLA.keyframes}
+@media (max-aspect-ratio:3/4){.world{transform:translateX(-350px)}.moon{transform:translateX(-480px)}.sun,.sun-glow{transform:translateX(330px)}}
 @media (prefers-color-scheme: dark){
 .sky-top{stop-color:#050d1c}.sky-bottom{stop-color:#1a2d47}
 .sun,.sun-glow{display:none}
@@ -473,6 +479,7 @@ ${GONDOLA.keyframes}
 <g>${stars(7, 70)}</g>
 <circle class="sun-glow" cx="330" cy="170" r="70"/><circle class="sun" cx="330" cy="170" r="42"/>
 <path class="moon" d="M1420 140a56 56 0 1 0 52 78a44 44 0 1 1-52-78Z"/>
+<g class="world">
 <path class="range" d="${polygon([...RANGE, [1600, 1000], [0, 1000]])}"/>
 <path class="range-snow" d="${snowCaps(RANGE, 0.32)}"/>
 <path class="hill" d="${polygon(LEFT_HILL)}"/>
@@ -492,6 +499,7 @@ ${baseLodge()}
 ${foregroundPines()}
 ${chalet()}
 ${christmasTree(370, 945, 92)}
+</g>
 <g class="sway"><g class="fall-far snow-far">${snowLayer(11, 70, 1, 2.2)}</g></g>
 <g class="sway"><g class="fall-near snow-near">${snowLayer(53, 26, 2.6, 4.2)}</g></g>
 </svg>`
@@ -513,7 +521,7 @@ const STYLE: ThemeStyle = {
     fill: {
       vector: {
         viewBox: 96,
-        slice: [32, 32, 16, 16],
+        slice: [32, 40, 16, 16],
         paths: [
           { d: 'M12 0H84Q96 0 96 12V84Q96 96 84 96H12Q0 96 0 84V12Q0 0 12 0Z', color: 'surface-1' },
           { d: 'M60 24L71 9L77 16L83 8L95 24Z', color: '#4f7396' },
@@ -652,7 +660,7 @@ export const register: Register = on => {
         result = await $.theme.set(BASE)
       }
     }
-    if (!result.isDrawn && e.surface !== 'terminal') {
+    if (!result.isDrawn && result.requestId === undefined && e.surface !== 'terminal') {
       $.ui.log(result.reason)
     }
     return next(e)
