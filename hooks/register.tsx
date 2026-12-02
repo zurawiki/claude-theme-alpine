@@ -168,7 +168,7 @@ const LEFT_HILL: readonly Point[] = [
   [-20, 1000], [120, 800], [260, 690], [360, 640], [440, 660], [560, 740], [700, 860], [780, 1000],
 ]
 
-type Trail = { id: string; color: 't-green' | 't-blue' | 't-black'; points: Point[] }
+type Trail = { id: string; color: 't-green' | 't-blue' | 't-red' | 't-black'; points: Point[] }
 
 const TRAILS: readonly Trail[] = [
   {
@@ -180,6 +180,11 @@ const TRAILS: readonly Trail[] = [
     id: 'edelweiss',
     color: 't-blue',
     points: smooth([[1190, 225], [1250, 300], [1310, 390], [1265, 480], [1340, 570], [1255, 660], [1300, 750], [1185, 840], [1090, 895]]),
+  },
+  {
+    id: 'vin-chaud',
+    color: 't-red',
+    points: smooth([[1258, 308], [1330, 372], [1400, 440], [1455, 520], [1405, 605], [1475, 690], [1425, 775], [1350, 845], [1285, 900]]),
   },
   {
     id: 'comet',
@@ -225,7 +230,7 @@ function trailMap(closed: ReadonlySet<string>): string {
   return FOREST + casings + trails
 }
 
-function sign([x, y]: Point, symbol: 'circle' | 'square' | 'diamond' | 'double'): string {
+function sign([x, y]: Point, symbol: 'circle' | 'square' | 'red' | 'diamond' | 'double'): string {
   const plate = `<rect class="sign" x="${fmt(x - 13)}" y="${fmt(y - 13)}" width="26" height="26" rx="5"/>`
   const diamond = (cx: number) => polygon([[cx, y - 7], [cx + 6, y], [cx, y + 7], [cx - 6, y]])
   switch (symbol) {
@@ -233,6 +238,8 @@ function sign([x, y]: Point, symbol: 'circle' | 'square' | 'diamond' | 'double')
       return `${plate}<circle class="mark-green" cx="${fmt(x)}" cy="${fmt(y)}" r="7"/>`
     case 'square':
       return `${plate}<rect class="mark-blue" x="${fmt(x - 6.5)}" y="${fmt(y - 6.5)}" width="13" height="13"/>`
+    case 'red':
+      return `${plate}<path class="mark-red" d="${diamond(x)}"/>`
     case 'diamond':
       return `${plate}<path class="mark-black" d="${diamond(x)}"/>`
     case 'double':
@@ -245,6 +252,7 @@ function signs(): string {
     sign([1040, 278], 'circle'),
     sign([1284, 292], 'square'),
     sign([1108, 200], 'double'),
+    sign([1372, 466], 'red'),
     sign([1186, 446], 'diamond'),
     sign([392, 660], 'circle'),
   ].join('')
@@ -291,6 +299,7 @@ const SKIER_RUNS = [
   { trail: 'comet', jacket: 'jacket-red', seconds: 26 },
   { trail: 'edelweiss', jacket: 'jacket-blue', seconds: 32 },
   { trail: 'sleigh-ride', jacket: 'jacket-gold', seconds: 38 },
+  { trail: 'vin-chaud', jacket: 'jacket-green', seconds: 29 },
 ] as const
 
 const SKIER_KEYFRAMES = SKIER_RUNS.map(run => skierKeyframes(`run-${run.trail}`, TRAILS.find(t => t.id === run.trail)!.points)).join('')
@@ -301,7 +310,7 @@ function skiers(closed: ReadonlySet<string>): string {
     if (closed.has(trail.color)) {
       return ''
     }
-    const rest = trail.points[Math.round(trail.points.length * (0.3 + i * 0.2))]!
+    const rest = trail.points[Math.round(trail.points.length * (0.25 + i * 0.17))]!
     return `<g class="${run.jacket}" style="${pose(rest, 1)};animation:run-${run.trail} ${run.seconds}s linear infinite;animation-delay:-${i * 7}s">${SKIER}</g>`
   }).join('')
 }
@@ -479,13 +488,13 @@ function scene(look: Look): string {
 .t-closed{stroke:#9aa7b4;stroke-dasharray:1 10}.cloud{fill:#ffffff;opacity:.9}.veil{fill:#8fa3b8;opacity:.5}
 .drift{animation:drift 90s ease-in-out infinite alternate}
 @keyframes drift{from{transform:translateX(-50px)}to{transform:translateX(50px)}}
-.t-green{stroke:#2e9e5b}.t-blue{stroke:#1f6fb2}.t-black{stroke:#1b2633}
+.t-green{stroke:#2e9e5b}.t-blue{stroke:#1f6fb2}.t-red{stroke:#d62839}.t-black{stroke:#1b2633}
 .sign{fill:#ffffff;stroke:#1b2633;stroke-width:1.5}
-.mark-green{fill:#2e9e5b}.mark-blue{fill:#1f6fb2}.mark-black{fill:#1b2633}
+.mark-green{fill:#2e9e5b}.mark-blue{fill:#1f6fb2}.mark-red{fill:#d62839}.mark-black{fill:#1b2633}
 .skis{stroke:#1b2633;stroke-linecap:round}.poles{stroke:#4a5563;fill:none}
 .legs{stroke:#22334a;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .jacket{fill:none;stroke-linecap:round}.helmet{fill:#f2f4f7}
-.jacket-red .jacket{stroke:#d62839}.jacket-blue .jacket{stroke:#1f6fb2}.jacket-gold .jacket{stroke:#e0a815}
+.jacket-red .jacket{stroke:#d62839}.jacket-blue .jacket{stroke:#1f6fb2}.jacket-gold .jacket{stroke:#e0a815}.jacket-green .jacket{stroke:#2e9e5b}
 .jacket-red .helmet{fill:#1b2633}.jacket-gold .helmet{fill:#d62839}
 .cable,.hanger{stroke:#3b4652;fill:none}.tower{stroke:#5b6672}.station{fill:#8a5a3c}
 .cabin{fill:#c8102e}.cabin-window{fill:#dfeaf3}
@@ -692,7 +701,7 @@ function lookFor(conditions: Conditions | undefined, pistes: Pistes | undefined)
   return {
     snow: conditions === undefined ? DEFAULT_LOOK.snow : snow,
     cloud: conditions === undefined ? DEFAULT_LOOK.cloud : cloud,
-    closed: [shut('green') ? 't-green' : '', shut('blue') ? 't-blue' : '', shut('black') ? 't-black' : ''].filter(Boolean),
+    closed: [shut('green') ? 't-green' : '', shut('blue') ? 't-blue' : '', shut('red') ? 't-red' : '', shut('black') ? 't-black' : ''].filter(Boolean),
   }
 }
 
@@ -710,6 +719,7 @@ const BASE: ThemeSetArgs = { colors: theme, backdrop: { scene: 'alpine' } }
 
 const GREEN = '#2e9e5b'
 const BLUE = '#2f7fd1'
+const RED = '#d62839'
 const GOLD = '#d09a1a'
 const PINE = '#2e7d4f'
 
@@ -877,7 +887,8 @@ export const register: Register = on => {
         <Text color={BLUE} bold>■</Text> Edelweiss
       </Text>,
       <Text>
-        <Text bold>◆</Text> Comet{'          '}
+        <Text color={RED} bold>◆</Text> Vin Chaud{'      '}
+        <Text bold>◆</Text> Comet{'    '}
         <Text bold>◆◆</Text> Krampus Chute
       </Text>,
       null,
@@ -909,7 +920,7 @@ export const register: Register = on => {
     const { Box, Text } = $.ui.resolve(e)
     const row = (
       <Text wrap="truncate-end">
-        <Text color={GREEN} bold>●</Text> <Text color={BLUE} bold>■</Text> <Text bold>◆</Text>
+        <Text color={GREEN} bold>●</Text> <Text color={BLUE} bold>■</Text> <Text color={RED} bold>◆</Text> <Text bold>◆</Text>
         <Text dimColor>  {[report(conditions, pistes) ?? 'Lifts open', daysLeft === undefined ? undefined : countdown(daysLeft)].filter(Boolean).join(' · ')}</Text>
       </Text>
     )

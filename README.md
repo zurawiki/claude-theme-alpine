@@ -2,7 +2,7 @@
 
 An alpine-skiing Christmas look for Claude Code, in the Claude desktop app and in the terminal.
 
-- **Desktop app:** a ski trail map as the backdrop, with green, blue, black and double-black trails, a gondola, a chairlift and skiers on the runs. Snow-and-pine colors in light and dark mode, your messages as colored piste markers and replies as trail signs with a green circle, blue square, red diamond or black diamond, and optional ski sounds (press the speaker in the title bar).
+- **Desktop app:** a ski trail map as the backdrop, with green, blue, red, black and double-black trails, a gondola, a chairlift and skiers on the runs. Snow-and-pine colors in light and dark mode, your messages as colored piste markers and replies as trail signs with a green circle, blue square, red diamond or black diamond, and optional ski sounds (press the speaker in the title bar).
 - **Terminal:** a trail-map welcome header with a legend (needs a window at least 72 columns wide), a status line with a Christmas countdown, ski words in the working indicator ("Carving…", "Schussed for 3s"), and a ski-themed hint in the empty prompt.
 
 ## Live conditions from Val Thorens
