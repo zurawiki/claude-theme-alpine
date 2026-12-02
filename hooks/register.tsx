@@ -109,16 +109,25 @@ function snowLayer(seed: number, count: number, minR: number, maxR: number): str
   return flakes.join('')
 }
 
+const PHASES = 4
+
+function phased(marks: readonly string[], cls: string, seconds: number): string {
+  const groups = Array.from({ length: PHASES }, () => [] as string[])
+  marks.forEach((mark, i) => groups[i % PHASES]!.push(mark))
+  return groups
+    .map((group, i) => `<g class="${cls}" style="animation-delay:-${fmt((i * seconds) / PHASES)}s">${group.join('')}</g>`)
+    .join('')
+}
+
 function stars(seed: number, count: number): string {
   const next = random(seed)
   const out: string[] = []
   for (let i = 0; i < count; i++) {
     const x = Math.round(next() * WIDTH)
     const y = Math.round(next() * 420)
-    const r = fmt(0.8 + next() * 1.3)
-    out.push(`<circle class="star" cx="${x}" cy="${y}" r="${r}" style="animation-delay:-${fmt(next() * 7)}s"/>`)
+    out.push(`<circle cx="${x}" cy="${y}" r="${fmt(0.8 + next() * 1.3)}"/>`)
   }
-  return out.join('')
+  return phased(out, 'star', 7)
 }
 
 const RANGE: readonly Point[] = [
@@ -191,10 +200,10 @@ function forestOn(region: readonly Point[], clearings: readonly (readonly Point[
   const trees: string[] = []
   for (let i = 0; i < attempts; i++) {
     const point: Point = [next() * WIDTH, top + next() * (930 - top)]
-    if (!insidePolygon(point, region) || clearings.some(line => distanceToLine(point, line) < 17)) {
+    if (!insidePolygon(point, region) || clearings.some(line => distanceToLine(point, line) < 20)) {
       continue
     }
-    const h = 9 + ((point[1] - top) / (930 - top)) * 9
+    const h = 12 + ((point[1] - top) / (930 - top)) * 11
     const [x, y] = point
     const [r, w] = [Math.round, Math.round(h * 0.36)]
     trees.push(`M${r(x)} ${r(y - h)}l${w} ${r(h)}h${-2 * w}Z`)
@@ -205,8 +214,8 @@ function forestOn(region: readonly Point[], clearings: readonly (readonly Point[
 function trailMap(): string {
   const lines = [...TRAILS.map(trail => trail.points), [GONDOLA_BASE, GONDOLA_TOP]]
   const forest =
-    forestOn(MOUNTAIN, lines, 91, 3200, 440) +
-    forestOn(LEFT_HILL, [BUNNY_HILL, [LIFT_BOTTOM, LIFT_TOP]], 93, 1000, 690)
+    forestOn(MOUNTAIN, lines, 91, 1500, 440) +
+    forestOn(LEFT_HILL, [BUNNY_HILL, [LIFT_BOTTOM, LIFT_TOP]], 93, 460, 690)
   const casings = [...TRAILS.map(trail => trail.points), BUNNY_HILL]
     .map(points => `<path class="trail-casing" d="${polyline(points)}"/>`)
     .join('')
@@ -356,14 +365,12 @@ function pine(x: number, base: number, height: number, cls: string): string {
 
 const BULB_COLORS = ['#e63946', '#f4c542', '#3fb37f', '#4fa3ff', '#ff8fb1']
 
-function bulbs(points: readonly Point[], seed: number, r: number): string {
-  const next = random(seed)
-  return points
-    .map(
-      ([x, y], i) =>
-        `<circle class="bulb" cx="${fmt(x)}" cy="${fmt(y)}" r="${r}" fill="${BULB_COLORS[i % BULB_COLORS.length]}" style="animation-delay:-${fmt(next() * 5)}s"/>`,
-    )
-    .join('')
+function bulbs(points: readonly Point[], r: number): string {
+  return phased(
+    points.map(([x, y], i) => `<circle cx="${fmt(x)}" cy="${fmt(y)}" r="${r}" fill="${BULB_COLORS[i % BULB_COLORS.length]}"/>`),
+    'bulb',
+    4.5,
+  )
 }
 
 function christmasTree(x: number, base: number, height: number): string {
@@ -382,7 +389,7 @@ function christmasTree(x: number, base: number, height: number): string {
     [x, sy - 14], [x + 4, sy - 4], [x + 14, sy - 4], [x + 6, sy + 2], [x + 9, sy + 12],
     [x, sy + 6], [x - 9, sy + 12], [x - 6, sy + 2], [x - 14, sy - 4], [x - 4, sy - 4],
   ])
-  return `<rect class="trunk" x="${x - 7}" y="${base - 6}" width="14" height="16"/>${pine(x, base, height, 'pine')}${bulbs(lights, 71, 3.2)}<path class="topper" d="${star}"/>`
+  return `<rect class="trunk" x="${x - 7}" y="${base - 6}" width="14" height="16"/>${pine(x, base, height, 'pine')}${bulbs(lights, 3.2)}<path class="topper" d="${star}"/>`
 }
 
 function chalet(): string {
@@ -402,7 +409,7 @@ function chalet(): string {
 <rect class="window" x="172" y="892" width="26" height="20"/><rect class="window" x="252" y="892" width="26" height="20"/>
 <rect class="door" x="214" y="898" width="22" height="36"/>
 <path class="chimney" d="M268 830h16v28h-16Z"/>
-${bulbs(lights, 61, 3)}`
+${bulbs(lights, 3)}`
 }
 
 function baseLodge(): string {
@@ -476,7 +483,7 @@ ${GONDOLA.keyframes}
 </style>
 <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky-top"/><stop offset="1" class="sky-bottom"/></linearGradient></defs>
 <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#sky)"/>
-<g>${stars(7, 70)}</g>
+${stars(7, 56)}
 <circle class="sun-glow" cx="330" cy="170" r="70"/><circle class="sun" cx="330" cy="170" r="42"/>
 <path class="moon" d="M1420 140a56 56 0 1 0 52 78a44 44 0 1 1-52-78Z"/>
 <g class="world">
@@ -500,8 +507,8 @@ ${foregroundPines()}
 ${chalet()}
 ${christmasTree(370, 945, 92)}
 </g>
-<g class="sway"><g class="fall-far snow-far">${snowLayer(11, 70, 1, 2.2)}</g></g>
-<g class="sway"><g class="fall-near snow-near">${snowLayer(53, 26, 2.6, 4.2)}</g></g>
+<g class="sway"><g class="fall-far snow-far">${snowLayer(11, 44, 1, 2.2)}</g></g>
+<g class="sway"><g class="fall-near snow-near">${snowLayer(53, 18, 2.6, 4.2)}</g></g>
 </svg>`
 
 const BIB = { color: '#ffffff', radius: 8, paddingX: 16, paddingY: 10, shadow: { x: 0, y: 2, blur: 8, color: '#00000040' } } as const
@@ -633,6 +640,9 @@ function countdown(days: number): string {
   if (days === 0) {
     return 'Merry Christmas!'
   }
+  if (days > 358) {
+    return 'Happy holidays'
+  }
   return `${days} ${days === 1 ? 'day' : 'days'} until Christmas`
 }
 
@@ -726,6 +736,7 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' || e.props.maxRows < 1) {
       return next(e)
     }
+    daysLeft = daysUntilChristmas(await $.clock.now())
     const { Box, Text } = $.ui.resolve(e)
     const row = (
       <Text wrap="truncate-end">
