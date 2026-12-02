@@ -109,16 +109,25 @@ function snowLayer(seed: number, count: number, minR: number, maxR: number): str
   return flakes.join('')
 }
 
+const PHASES = 4
+
+function phased(marks: readonly string[], cls: string, seconds: number): string {
+  const groups = Array.from({ length: PHASES }, () => [] as string[])
+  marks.forEach((mark, i) => groups[i % PHASES]!.push(mark))
+  return groups
+    .map((group, i) => `<g class="${cls}" style="animation-delay:-${fmt((i * seconds) / PHASES)}s">${group.join('')}</g>`)
+    .join('')
+}
+
 function stars(seed: number, count: number): string {
   const next = random(seed)
   const out: string[] = []
   for (let i = 0; i < count; i++) {
     const x = Math.round(next() * WIDTH)
     const y = Math.round(next() * 420)
-    const r = fmt(0.8 + next() * 1.3)
-    out.push(`<circle class="star" cx="${x}" cy="${y}" r="${r}" style="animation-delay:-${fmt(next() * 7)}s"/>`)
+    out.push(`<circle cx="${x}" cy="${y}" r="${fmt(0.8 + next() * 1.3)}"/>`)
   }
-  return out.join('')
+  return phased(out, 'star', 7)
 }
 
 const RANGE: readonly Point[] = [
@@ -191,10 +200,10 @@ function forestOn(region: readonly Point[], clearings: readonly (readonly Point[
   const trees: string[] = []
   for (let i = 0; i < attempts; i++) {
     const point: Point = [next() * WIDTH, top + next() * (930 - top)]
-    if (!insidePolygon(point, region) || clearings.some(line => distanceToLine(point, line) < 17)) {
+    if (!insidePolygon(point, region) || clearings.some(line => distanceToLine(point, line) < 20)) {
       continue
     }
-    const h = 9 + ((point[1] - top) / (930 - top)) * 9
+    const h = 12 + ((point[1] - top) / (930 - top)) * 11
     const [x, y] = point
     const [r, w] = [Math.round, Math.round(h * 0.36)]
     trees.push(`M${r(x)} ${r(y - h)}l${w} ${r(h)}h${-2 * w}Z`)
@@ -205,8 +214,8 @@ function forestOn(region: readonly Point[], clearings: readonly (readonly Point[
 function trailMap(): string {
   const lines = [...TRAILS.map(trail => trail.points), [GONDOLA_BASE, GONDOLA_TOP]]
   const forest =
-    forestOn(MOUNTAIN, lines, 91, 3200, 440) +
-    forestOn(LEFT_HILL, [BUNNY_HILL, [LIFT_BOTTOM, LIFT_TOP]], 93, 1000, 690)
+    forestOn(MOUNTAIN, lines, 91, 1500, 440) +
+    forestOn(LEFT_HILL, [BUNNY_HILL, [LIFT_BOTTOM, LIFT_TOP]], 93, 460, 690)
   const casings = [...TRAILS.map(trail => trail.points), BUNNY_HILL]
     .map(points => `<path class="trail-casing" d="${polyline(points)}"/>`)
     .join('')
@@ -243,28 +252,33 @@ function signs(): string {
 
 const trailScale = (y: number) => 0.55 + ((y - 185) / 710) * 1.0
 
-function skierKeyframes(name: string, points: readonly Point[]): string {
+const fmt2 = (n: number) => n.toFixed(2).replace(/\.?0+$/, '')
+const pose = ([x, y]: Point, facing: number) => {
+  const s = trailScale(y)
+  return `transform:translate(${fmt(x)}px,${fmt(y)}px) scale(${fmt2(facing * s)},${fmt2(s)})`
+}
+
+function skierKeyframes(name: string, trail: readonly Point[]): string {
+  const points = trail.filter((_, i) => i % 2 === 0 || i === trail.length - 1)
   const lengths = [0]
   for (let i = 1; i < points.length; i++) {
     lengths.push(lengths[i - 1]! + Math.hypot(points[i]![0] - points[i - 1]![0], points[i]![1] - points[i - 1]![1]))
   }
   const total = lengths[lengths.length - 1]!
-  let facing = 1
-  const frames: string[] = []
-  points.forEach(([x, y], i) => {
-    const ahead = points[Math.min(points.length - 1, i + 1)]!
-    const dx = ahead[0] - x
-    if (Math.abs(dx) > 0.5) {
-      facing = Math.sign(dx)
-    }
+  let facing = Math.sign(points[1]![0] - points[0]![0]) || 1
+  const frames: string[] = [`0%{${pose(points[0]!, facing)};opacity:0}`]
+  points.forEach((point, i) => {
     const pct = 4 + (lengths[i]! / total) * 92
-    const s = trailScale(y)
-    frames.push(`${fmt(pct)}%{transform:translate(${fmt(x)}px,${fmt(y)}px) scale(${fmt(facing * s)},${fmt(s)});opacity:1}`)
+    const dx = points[Math.min(points.length - 1, i + 1)]![0] - point[0]
+    const turned = Math.abs(dx) > 0.5 && Math.sign(dx) !== facing
+    if (turned) {
+      frames.push(`${fmt2(pct - 0.05)}%{${pose(point, facing)};opacity:1}`)
+      facing = -facing
+    }
+    frames.push(`${fmt2(pct)}%{${pose(point, facing)};opacity:1}`)
   })
-  const [first, last] = [frames[0]!, frames[frames.length - 1]!]
-  const start = first.replace(/^[\d.]+%/, '0%').replace('opacity:1', 'opacity:0')
-  const end = last.replace(/^[\d.]+%/, '100%').replace('opacity:1', 'opacity:0')
-  return `@keyframes ${name}{${start}${frames.join('')}${end}}`
+  frames.push(`100%{${pose(points[points.length - 1]!, facing)};opacity:0}`)
+  return `@keyframes ${name}{${frames.join('')}}`
 }
 
 const SKIER = `<path class="skis" d="M-14 12L14 7" stroke-width="2.4"/>
@@ -281,10 +295,11 @@ const SKIER_RUNS = [
 
 function skiers(): { keyframes: string; markup: string } {
   const keyframes = SKIER_RUNS.map(run => skierKeyframes(`run-${run.trail}`, TRAILS.find(t => t.id === run.trail)!.points)).join('')
-  const markup = SKIER_RUNS.map(
-    (run, i) =>
-      `<g class="skier ${run.jacket}" style="animation:run-${run.trail} ${run.seconds}s linear infinite;animation-delay:-${i * 7}s">${SKIER}</g>`,
-  ).join('')
+  const markup = SKIER_RUNS.map((run, i) => {
+    const points = TRAILS.find(t => t.id === run.trail)!.points
+    const rest = points[Math.round(points.length * (0.3 + i * 0.2))]!
+    return `<g class="${run.jacket}" style="${pose(rest, 1)};animation:run-${run.trail} ${run.seconds}s linear infinite;animation-delay:-${i * 7}s">${SKIER}</g>`
+  }).join('')
   return { keyframes, markup }
 }
 
@@ -350,14 +365,12 @@ function pine(x: number, base: number, height: number, cls: string): string {
 
 const BULB_COLORS = ['#e63946', '#f4c542', '#3fb37f', '#4fa3ff', '#ff8fb1']
 
-function bulbs(points: readonly Point[], seed: number, r: number): string {
-  const next = random(seed)
-  return points
-    .map(
-      ([x, y], i) =>
-        `<circle class="bulb" cx="${fmt(x)}" cy="${fmt(y)}" r="${r}" fill="${BULB_COLORS[i % BULB_COLORS.length]}" style="animation-delay:-${fmt(next() * 5)}s"/>`,
-    )
-    .join('')
+function bulbs(points: readonly Point[], r: number): string {
+  return phased(
+    points.map(([x, y], i) => `<circle cx="${fmt(x)}" cy="${fmt(y)}" r="${r}" fill="${BULB_COLORS[i % BULB_COLORS.length]}"/>`),
+    'bulb',
+    4.5,
+  )
 }
 
 function christmasTree(x: number, base: number, height: number): string {
@@ -376,7 +389,7 @@ function christmasTree(x: number, base: number, height: number): string {
     [x, sy - 14], [x + 4, sy - 4], [x + 14, sy - 4], [x + 6, sy + 2], [x + 9, sy + 12],
     [x, sy + 6], [x - 9, sy + 12], [x - 6, sy + 2], [x - 14, sy - 4], [x - 4, sy - 4],
   ])
-  return `<rect class="trunk" x="${x - 7}" y="${base - 6}" width="14" height="16"/>${pine(x, base, height, 'pine')}${bulbs(lights, 71, 3.2)}<path class="topper" d="${star}"/>`
+  return `<rect class="trunk" x="${x - 7}" y="${base - 6}" width="14" height="16"/>${pine(x, base, height, 'pine')}${bulbs(lights, 3.2)}<path class="topper" d="${star}"/>`
 }
 
 function chalet(): string {
@@ -396,7 +409,7 @@ function chalet(): string {
 <rect class="window" x="172" y="892" width="26" height="20"/><rect class="window" x="252" y="892" width="26" height="20"/>
 <rect class="door" x="214" y="898" width="22" height="36"/>
 <path class="chimney" d="M268 830h16v28h-16Z"/>
-${bulbs(lights, 61, 3)}`
+${bulbs(lights, 3)}`
 }
 
 function baseLodge(): string {
@@ -436,7 +449,6 @@ const SCENE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${H
 .jacket{fill:none;stroke-linecap:round}.helmet{fill:#f2f4f7}
 .jacket-red .jacket{stroke:#d62839}.jacket-blue .jacket{stroke:#1f6fb2}.jacket-gold .jacket{stroke:#e0a815}
 .jacket-red .helmet{fill:#1b2633}.jacket-gold .helmet{fill:#d62839}
-.skier{opacity:0}
 .cable,.hanger{stroke:#3b4652;fill:none}.tower{stroke:#5b6672}.station{fill:#8a5a3c}
 .cabin{fill:#c8102e}.cabin-window{fill:#dfeaf3}
 .ground{fill:#ffffff}.pine{fill:#2a5e45}.tree-snow{fill:#ffffff}.trunk{fill:#6b4a33}
@@ -454,6 +466,7 @@ const SCENE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${H
 ${RUNS.keyframes}
 ${CHAIRLIFT.keyframes}
 ${GONDOLA.keyframes}
+@media (max-aspect-ratio:3/4){.world{transform:translateX(-350px)}.moon{transform:translateX(-480px)}.sun,.sun-glow{transform:translateX(330px)}}
 @media (prefers-color-scheme: dark){
 .sky-top{stop-color:#050d1c}.sky-bottom{stop-color:#1a2d47}
 .sun,.sun-glow{display:none}
@@ -470,9 +483,10 @@ ${GONDOLA.keyframes}
 </style>
 <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky-top"/><stop offset="1" class="sky-bottom"/></linearGradient></defs>
 <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#sky)"/>
-<g>${stars(7, 70)}</g>
+${stars(7, 56)}
 <circle class="sun-glow" cx="330" cy="170" r="70"/><circle class="sun" cx="330" cy="170" r="42"/>
 <path class="moon" d="M1420 140a56 56 0 1 0 52 78a44 44 0 1 1-52-78Z"/>
+<g class="world">
 <path class="range" d="${polygon([...RANGE, [1600, 1000], [0, 1000]])}"/>
 <path class="range-snow" d="${snowCaps(RANGE, 0.32)}"/>
 <path class="hill" d="${polygon(LEFT_HILL)}"/>
@@ -492,8 +506,9 @@ ${baseLodge()}
 ${foregroundPines()}
 ${chalet()}
 ${christmasTree(370, 945, 92)}
-<g class="sway"><g class="fall-far snow-far">${snowLayer(11, 70, 1, 2.2)}</g></g>
-<g class="sway"><g class="fall-near snow-near">${snowLayer(53, 26, 2.6, 4.2)}</g></g>
+</g>
+<g class="sway"><g class="fall-far snow-far">${snowLayer(11, 44, 1, 2.2)}</g></g>
+<g class="sway"><g class="fall-near snow-near">${snowLayer(53, 18, 2.6, 4.2)}</g></g>
 </svg>`
 
 const BIB = { color: '#ffffff', radius: 8, paddingX: 16, paddingY: 10, shadow: { x: 0, y: 2, blur: 8, color: '#00000040' } } as const
@@ -513,7 +528,7 @@ const STYLE: ThemeStyle = {
     fill: {
       vector: {
         viewBox: 96,
-        slice: [32, 32, 16, 16],
+        slice: [32, 40, 16, 16],
         paths: [
           { d: 'M12 0H84Q96 0 96 12V84Q96 96 84 96H12Q0 96 0 84V12Q0 0 12 0Z', color: 'surface-1' },
           { d: 'M60 24L71 9L77 16L83 8L95 24Z', color: '#4f7396' },
@@ -625,6 +640,9 @@ function countdown(days: number): string {
   if (days === 0) {
     return 'Merry Christmas!'
   }
+  if (days > 358) {
+    return 'Happy holidays'
+  }
   return `${days} ${days === 1 ? 'day' : 'days'} until Christmas`
 }
 
@@ -652,7 +670,7 @@ export const register: Register = on => {
         result = await $.theme.set(BASE)
       }
     }
-    if (!result.isDrawn && e.surface !== 'terminal') {
+    if (!result.isDrawn && result.requestId === undefined && e.surface !== 'terminal') {
       $.ui.log(result.reason)
     }
     return next(e)
@@ -718,6 +736,7 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' || e.props.maxRows < 1) {
       return next(e)
     }
+    daysLeft = daysUntilChristmas(await $.clock.now())
     const { Box, Text } = $.ui.resolve(e)
     const row = (
       <Text wrap="truncate-end">
