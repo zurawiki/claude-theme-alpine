@@ -1,4 +1,4 @@
-import type { Register, ThemeSetArgs, ThemeSound, ThemeStyle } from 'claude-code'
+import type { Register, ThemeMessageRule, ThemeSetArgs, ThemeSound, ThemeStyle } from 'claude-code'
 
 import { makeColors } from './make-colors.js'
 
@@ -211,18 +211,18 @@ function forestOn(region: readonly Point[], clearings: readonly (readonly Point[
   return `<path class="forest" d="${trees.join('')}"/>`
 }
 
-function trailMap(): string {
-  const lines = [...TRAILS.map(trail => trail.points), [GONDOLA_BASE, GONDOLA_TOP]]
-  const forest =
-    forestOn(MOUNTAIN, lines, 91, 1500, 440) +
-    forestOn(LEFT_HILL, [BUNNY_HILL, [LIFT_BOTTOM, LIFT_TOP]], 93, 460, 690)
+const FOREST =
+  forestOn(MOUNTAIN, [...TRAILS.map(trail => trail.points), [GONDOLA_BASE, GONDOLA_TOP]], 91, 1500, 440) +
+  forestOn(LEFT_HILL, [BUNNY_HILL, [LIFT_BOTTOM, LIFT_TOP]], 93, 460, 690)
+
+function trailMap(closed: ReadonlySet<string>): string {
   const casings = [...TRAILS.map(trail => trail.points), BUNNY_HILL]
     .map(points => `<path class="trail-casing" d="${polyline(points)}"/>`)
     .join('')
   const trails =
-    TRAILS.map(trail => `<path class="trail ${trail.color}" d="${polyline(trail.points)}"/>`).join('') +
-    `<path class="trail t-green" d="${polyline(BUNNY_HILL)}"/>`
-  return forest + casings + trails
+    TRAILS.map(trail => `<path class="trail ${closed.has(trail.color) ? 't-closed' : trail.color}" d="${polyline(trail.points)}"/>`).join('') +
+    `<path class="trail ${closed.has('t-green') ? 't-closed' : 't-green'}" d="${polyline(BUNNY_HILL)}"/>`
+  return FOREST + casings + trails
 }
 
 function sign([x, y]: Point, symbol: 'circle' | 'square' | 'diamond' | 'double'): string {
@@ -293,14 +293,17 @@ const SKIER_RUNS = [
   { trail: 'sleigh-ride', jacket: 'jacket-gold', seconds: 38 },
 ] as const
 
-function skiers(): { keyframes: string; markup: string } {
-  const keyframes = SKIER_RUNS.map(run => skierKeyframes(`run-${run.trail}`, TRAILS.find(t => t.id === run.trail)!.points)).join('')
-  const markup = SKIER_RUNS.map((run, i) => {
-    const points = TRAILS.find(t => t.id === run.trail)!.points
-    const rest = points[Math.round(points.length * (0.3 + i * 0.2))]!
+const SKIER_KEYFRAMES = SKIER_RUNS.map(run => skierKeyframes(`run-${run.trail}`, TRAILS.find(t => t.id === run.trail)!.points)).join('')
+
+function skiers(closed: ReadonlySet<string>): string {
+  return SKIER_RUNS.map((run, i) => {
+    const trail = TRAILS.find(t => t.id === run.trail)!
+    if (closed.has(trail.color)) {
+      return ''
+    }
+    const rest = trail.points[Math.round(trail.points.length * (0.3 + i * 0.2))]!
     return `<g class="${run.jacket}" style="${pose(rest, 1)};animation:run-${run.trail} ${run.seconds}s linear infinite;animation-delay:-${i * 7}s">${SKIER}</g>`
   }).join('')
-  return { keyframes, markup }
 }
 
 function station(x: number, y: number, height: number): string {
@@ -427,11 +430,43 @@ function foregroundPines(): string {
   return trees.map(([x, base, h]) => pine(x, base, h, 'pine')).join('')
 }
 
-const RUNS = skiers()
 const CHAIRLIFT = cableway('chairlift', LIFT_BOTTOM, LIFT_TOP, 6, 7, chair, [0.33, 0.66])
 const GONDOLA = cableway('gondola', GONDOLA_BASE, GONDOLA_TOP, 7, 12, cabin, [0.2, 0.42, 0.64, 0.84])
 
-const SCENE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" preserveAspectRatio="xMidYMax slice">
+type Look = { snow: 0 | 1 | 2 | 3; cloud: 0 | 1 | 2; closed: readonly string[] }
+
+const DEFAULT_LOOK: Look = { snow: 1, cloud: 0, closed: [] }
+const FLAKES = [[0, 0], [44, 18], [64, 24], [90, 34]] as const
+const CLOUDS: readonly (readonly [number, number, number])[] = [
+  [240, 250, 1.2], [760, 150, 1], [1330, 230, 1.4], [520, 330, 0.9], [1040, 90, 1.1], [1520, 120, 0.8],
+]
+
+const cloud = ([x, y, s]: readonly [number, number, number]) =>
+  `<ellipse cx="${x}" cy="${y}" rx="${fmt(70 * s)}" ry="${fmt(22 * s)}"/><ellipse cx="${fmt(x - 34 * s)}" cy="${fmt(y - 14 * s)}" rx="${fmt(34 * s)}" ry="${fmt(22 * s)}"/><ellipse cx="${fmt(x + 22 * s)}" cy="${fmt(y - 20 * s)}" rx="${fmt(42 * s)}" ry="${fmt(28 * s)}"/>`
+
+const scenes = new Map<string, string>()
+
+function scene(look: Look): string {
+  const key = `${look.snow}${look.cloud}${look.closed.join()}`
+  const made = scenes.get(key)
+  if (made !== undefined) {
+    return made
+  }
+  const closed = new Set(look.closed)
+  const [far, near] = FLAKES[look.snow]
+  const sky =
+    look.cloud === 2
+      ? '<rect class="veil" width="1600" height="1000"/>'
+      : `<g>${stars(7, 56)}</g>
+<circle class="sun-glow" cx="330" cy="170" r="70"/><circle class="sun" cx="330" cy="170" r="42"/>
+<path class="moon" d="M1420 140a56 56 0 1 0 52 78a44 44 0 1 1-52-78Z"/>`
+  const clouds = look.cloud === 0 ? '' : `<g class="drift cloud">${CLOUDS.slice(0, look.cloud * 3).map(cloud).join('')}</g>`
+  const snow =
+    look.snow === 0
+      ? ''
+      : `<g class="sway"><g class="fall-far snow-far">${snowLayer(11, far, 1, 2.2)}</g></g>
+<g class="sway"><g class="fall-near snow-near">${snowLayer(53, near, 2.6, 4.2)}</g></g>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" preserveAspectRatio="xMidYMax slice">
 <style>
 .sky-top{stop-color:#5f9fd8}.sky-bottom{stop-color:#e4eff8}
 .sun{fill:#fff6d6}.sun-glow{fill:#fff6d6;opacity:.35}
@@ -441,6 +476,9 @@ const SCENE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${H
 .forest{fill:#3c7556}
 .trail-casing{fill:none;stroke:#ffffff;stroke-width:10;stroke-linecap:round;stroke-linejoin:round}
 .trail{fill:none;stroke-width:4.5;stroke-linecap:round;stroke-linejoin:round}
+.t-closed{stroke:#9aa7b4;stroke-dasharray:1 10}.cloud{fill:#ffffff;opacity:.9}.veil{fill:#8fa3b8;opacity:.5}
+.drift{animation:drift 90s ease-in-out infinite alternate}
+@keyframes drift{from{transform:translateX(-50px)}to{transform:translateX(50px)}}
 .t-green{stroke:#2e9e5b}.t-blue{stroke:#1f6fb2}.t-black{stroke:#1b2633}
 .sign{fill:#ffffff;stroke:#1b2633;stroke-width:1.5}
 .mark-green{fill:#2e9e5b}.mark-blue{fill:#1f6fb2}.mark-black{fill:#1b2633}
@@ -463,7 +501,7 @@ const SCENE = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${H
 @keyframes fall{from{transform:translateY(0)}to{transform:translateY(${HEIGHT}px)}}
 @keyframes sway{from{transform:translateX(-16px)}to{transform:translateX(16px)}}
 @keyframes twinkle{0%,100%{opacity:1}50%{opacity:.45}}
-${RUNS.keyframes}
+${SKIER_KEYFRAMES}
 ${CHAIRLIFT.keyframes}
 ${GONDOLA.keyframes}
 @media (max-aspect-ratio:3/4){.world{transform:translateX(-350px)}.moon{transform:translateX(-480px)}.sun,.sun-glow{transform:translateX(330px)}}
@@ -474,6 +512,7 @@ ${GONDOLA.keyframes}
 .range{fill:#23354d}.range-snow{fill:#8ea3ba}
 .hill{fill:#8ea2b7}.mountain{fill:#bccad8}.shade{fill:#8699ae}.rock{fill:#3a4656}
 .forest{fill:#1f4a36}
+.cloud{fill:#3a4b63}.veil{fill:#1a2536}
 .trail-casing{stroke:#e3eaf1}
 .cable,.hanger{stroke:#c2ccd6}.tower{stroke:#8b96a2}.station{fill:#6a4630}
 .ground{fill:#d3dde7}.pine{fill:#163a2b}.tree-snow{fill:#d3dde7}.trunk{fill:#4a3324}
@@ -483,9 +522,8 @@ ${GONDOLA.keyframes}
 </style>
 <defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="sky-top"/><stop offset="1" class="sky-bottom"/></linearGradient></defs>
 <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#sky)"/>
-${stars(7, 56)}
-<circle class="sun-glow" cx="330" cy="170" r="70"/><circle class="sun" cx="330" cy="170" r="42"/>
-<path class="moon" d="M1420 140a56 56 0 1 0 52 78a44 44 0 1 1-52-78Z"/>
+${sky}
+${clouds}
 <g class="world">
 <path class="range" d="${polygon([...RANGE, [1600, 1000], [0, 1000]])}"/>
 <path class="range-snow" d="${snowCaps(RANGE, 0.32)}"/>
@@ -493,9 +531,9 @@ ${stars(7, 56)}
 <path class="mountain" d="${polygon(MOUNTAIN)}"/>
 <path class="shade" d="${polygon(MOUNTAIN_SHADE)}"/>
 <path class="rock" d="${ROCKS.join('')}"/>
-${trailMap()}
+${trailMap(closed)}
 ${signs()}
-${RUNS.markup}
+${skiers(closed)}
 ${CHAIRLIFT.markup}
 ${station(LIFT_BOTTOM[0] - 26, LIFT_BOTTOM[1] - 4, 58)}
 ${station(LIFT_TOP[0] - 8, LIFT_TOP[1] - 4, 56)}
@@ -507,25 +545,50 @@ ${foregroundPines()}
 ${chalet()}
 ${christmasTree(370, 945, 92)}
 </g>
-<g class="sway"><g class="fall-far snow-far">${snowLayer(11, 44, 1, 2.2)}</g></g>
-<g class="sway"><g class="fall-near snow-near">${snowLayer(53, 18, 2.6, 4.2)}</g></g>
+${snow}
 </svg>`
+  scenes.set(key, svg)
+  return svg
+}
 
-const BIB = { color: '#ffffff', radius: 8, paddingX: 16, paddingY: 10, shadow: { x: 0, y: 2, blur: 8, color: '#00000040' } } as const
+const MARKER = { color: '#ffffff', radius: 8, borderColor: '#ffffff', borderWidth: 2, paddingX: 16, paddingY: 10, shadow: { x: 0, y: 2, blur: 8, color: '#00000040' } } as const
+
+const SIGN_POST = 'M10 0H86Q96 0 96 10V86Q96 96 86 96H10Q0 96 0 86V10Q0 0 10 0Z'
+const SIGN_FACE = 'M10 2H86Q94 2 94 10V86Q94 94 86 94H10Q2 94 2 86V10Q2 2 10 2Z'
+
+const trailSign = (mark: string, color: NonNullable<ThemeMessageRule['color']>): ThemeMessageRule => ({
+    color: 'text-primary',
+    backgroundColor: 'surface-1',
+    padding: 14,
+    paddingLeft: 48,
+    shadow: { x: 0, y: 2, blur: 8, color: '#00000033' },
+    fill: {
+      vector: {
+        viewBox: 96,
+        slice: [40, 12, 12, 44],
+        paths: [
+          { d: SIGN_POST, color: 'border-strong' },
+          { d: SIGN_FACE, color: 'surface-1' },
+          { d: mark, color },
+        ],
+      },
+    },
+})
 
 const STYLE: ThemeStyle = {
   Heading: { fontFamily: ['sans'], fontWeight: 'bold' },
   UserMessage: [
-    { ...BIB, backgroundColor: '#b40e29' },
-    { ...BIB, backgroundColor: '#1d5c99' },
+    { ...MARKER, backgroundColor: '#1d5c99' },
+    { ...MARKER, backgroundColor: '#b40e29' },
+    { ...MARKER, backgroundColor: '#1f7a48' },
+    { ...MARKER, backgroundColor: '#1b2633' },
   ],
-  AssistantMessage: {
-    color: 'text-primary',
-    backgroundColor: 'surface-1',
-    radius: 12,
-    padding: 16,
-    shadow: { x: 0, y: 2, blur: 8, color: '#00000033' },
-  },
+  AssistantMessage: [
+    trailSign('M14 22a9 9 0 1 0 18 0a9 9 0 1 0-18 0Z', '#2e9e5b'),
+    trailSign('M15 14H31V30H15Z', '#2f7fd1'),
+    trailSign('M23 12L33 22L23 32L13 22Z', '#d62839'),
+    trailSign('M23 12L33 22L23 32L13 22Z', 'text-primary'),
+  ],
   ToolUse: { backgroundColor: 'surface-1', radius: 6, paddingX: 10, paddingY: 4 },
 }
 
@@ -555,6 +618,92 @@ const SOUND: ThemeSound = {
     compact: { layers: [{ ...SWISH, gain: 0.12, attack: 0.15, release: 0.9, filter: { type: 'bandpass', hz: 4500, to: 900 } }] },
     click: { layers: [{ wave: 'bell', notes: ['A4', 'C5', 'D5', 'E5', 'G5', 'A5', 'C6', 'D6'], gain: 0.18, release: 0.9 }], reverb: 0.3 },
   },
+}
+
+type Conditions = { tempC: number; code: number; snowfall: number; depthCm: number; cloud: number }
+type Level = 'green' | 'blue' | 'red' | 'black'
+type Pistes = { area: string; open: number; total: number; levels: Record<Level, { open: number; total: number }> }
+
+const WEATHER_URL =
+  'https://api.open-meteo.com/v1/forecast?latitude=45.298&longitude=6.58&elevation=2300&current=temperature_2m,weather_code,snowfall,snow_depth,cloud_cover'
+const PISTE_MAP = 'https://lumiplay.link/interactive-map-services/public/map/bd632c91-6957-494d-95a8-6a72eb87e341'
+const VAL_THORENS_FLOOR = 2250
+const LEVELS: readonly Level[] = ['green', 'blue', 'red', 'black']
+
+const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined)
+
+function parseConditions(text: string): Conditions | undefined {
+  const current = (JSON.parse(text) as { current?: Record<string, unknown> }).current
+  const [tempC, code] = [num(current?.temperature_2m), num(current?.weather_code)]
+  if (tempC === undefined || code === undefined) {
+    return undefined
+  }
+  return {
+    tempC,
+    code,
+    snowfall: num(current?.snowfall) ?? 0,
+    depthCm: Math.round((num(current?.snow_depth) ?? 0) * 100),
+    cloud: num(current?.cloud_cover) ?? 0,
+  }
+}
+
+type Poi = { id?: unknown; data?: { id?: unknown; type?: unknown; trailLevel?: unknown; arrivalAltitude?: unknown }; openingStatus?: unknown }
+
+function parsePistes(staticText: string, dynamicText: string): Pistes | undefined {
+  const fixed = ((JSON.parse(staticText) as { items?: Poi[] }).items ?? []).filter(item => item.data?.type === 'TRAIL')
+  const open = new Set(
+    ((JSON.parse(dynamicText) as { items?: Poi[] }).items ?? []).filter(item => item.openingStatus === 'OPEN').map(item => item.id),
+  )
+  const high = fixed.filter(item => (num(item.data?.arrivalAltitude) ?? 0) >= VAL_THORENS_FLOOR)
+  const trails = high.length > 0 ? high : fixed
+  const levels: Pistes['levels'] = { green: { open: 0, total: 0 }, blue: { open: 0, total: 0 }, red: { open: 0, total: 0 }, black: { open: 0, total: 0 } }
+  for (const trail of trails) {
+    const name = String(trail.data?.trailLevel ?? '').toLowerCase()
+    const level = LEVELS.find(candidate => name.includes(candidate))
+    if (level !== undefined) {
+      levels[level].total += 1
+      levels[level].open += open.has(trail.data?.id) ? 1 : 0
+    }
+  }
+  const total = LEVELS.reduce((sum, level) => sum + levels[level].total, 0)
+  if (total === 0) {
+    return undefined
+  }
+  return { area: high.length > 0 ? 'Val Thorens' : '3 Vallées', open: LEVELS.reduce((sum, level) => sum + levels[level].open, 0), total, levels }
+}
+
+function weatherWords(code: number): string {
+  if (code === 0) return 'Clear'
+  if (code <= 2) return 'Partly cloudy'
+  if (code === 3) return 'Overcast'
+  if (code <= 48) return 'Fog'
+  if (code <= 67 || (code >= 80 && code <= 82)) return 'Rain'
+  if (code === 71 || code === 77 || code === 85) return 'Light snow'
+  if (code === 73) return 'Snow'
+  if (code === 75 || code === 86) return 'Heavy snow'
+  return 'Storm'
+}
+
+function lookFor(conditions: Conditions | undefined, pistes: Pistes | undefined): Look {
+  const words = conditions === undefined ? '' : weatherWords(conditions.code)
+  const snow = words === 'Heavy snow' ? 3 : words === 'Snow' ? 2 : words === 'Light snow' ? 1 : 0
+  const cloud = snow > 0 || words === 'Fog' || (conditions?.cloud ?? 0) >= 75 ? 2 : (conditions?.cloud ?? 0) >= 30 ? 1 : 0
+  const shut = (level: Level) => pistes !== undefined && pistes.levels[level].total > 0 && pistes.levels[level].open === 0
+  return {
+    snow: conditions === undefined ? DEFAULT_LOOK.snow : snow,
+    cloud: conditions === undefined ? DEFAULT_LOOK.cloud : cloud,
+    closed: [shut('green') ? 't-green' : '', shut('blue') ? 't-blue' : '', shut('black') ? 't-black' : ''].filter(Boolean),
+  }
+}
+
+function report(conditions: Conditions | undefined, pistes: Pistes | undefined): string | undefined {
+  const parts = [
+    conditions === undefined ? undefined : `${Math.round(conditions.tempC)}°C`,
+    conditions === undefined ? undefined : weatherWords(conditions.code),
+    conditions === undefined || conditions.depthCm === 0 ? undefined : `${conditions.depthCm} cm snowpack`,
+    pistes === undefined ? undefined : `${pistes.open}/${pistes.total} ${pistes.area === 'Val Thorens' ? '' : `${pistes.area} `}pistes open`,
+  ].filter(part => part !== undefined)
+  return parts.length === 0 ? undefined : `Val Thorens · ${parts.join(' · ')}`
 }
 
 const BASE: ThemeSetArgs = { colors: theme, backdrop: { scene: 'alpine' } }
@@ -634,11 +783,35 @@ function countdown(days: number): string {
 }
 
 let daysLeft: number | undefined
+let conditions: Conditions | undefined
+let pistes: Pistes | undefined
+let look: Look = DEFAULT_LOOK
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     daysLeft = daysUntilChristmas(await $.clock.now())
     $.ui.invalidate('ui.render')
+
+    const get = async (url: string) => {
+      const answer = await $.http.fetch(url, { timeoutMs: 8000 })
+      if (!answer.ok) {
+        throw new Error(`${url}: ${answer.status}`)
+      }
+      return answer.text
+    }
+    const refresh = async () => {
+      const [weather, fixed, live] = await Promise.allSettled([get(WEATHER_URL), get(`${PISTE_MAP}/staticPoiData?lang=en`), get(`${PISTE_MAP}/dynamicPoiData?lang=en`)])
+      try {
+        conditions = weather.status === 'fulfilled' ? (parseConditions(weather.value) ?? conditions) : conditions
+        pistes = fixed.status === 'fulfilled' && live.status === 'fulfilled' ? (parsePistes(fixed.value, live.value) ?? pistes) : pistes
+      } catch {
+        return
+      }
+      look = lookFor(conditions, pistes)
+      $.ui.invalidate('ui.render')
+    }
+    void refresh()
+    $.clock.every(15 * 60_000, () => void refresh())
 
     const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
     if (unpainted !== undefined) {
@@ -670,10 +843,19 @@ export const register: Register = on => {
     const { Svg } = $.ui.resolve(e)
     return (
       <Svg
-        source={SCENE}
+        source={scene(look)}
         alt="A ski trail map: green, blue and black trails winding through forest down a snowy peak, with a gondola, a chairlift and skiers on the runs"
       />
     )
+  })
+
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+    const line = report(conditions, pistes)
+    if (e.surface === 'terminal' || e.props.hasSurvey || line === undefined) {
+      return next(e)
+    }
+    const { Text } = $.ui.resolve(e)
+    return <Text dimColor>{line}</Text>
   })
 
   on('ui.render', { component: 'Welcome' }, ($, e, next) => {
@@ -728,7 +910,7 @@ export const register: Register = on => {
     const row = (
       <Text wrap="truncate-end">
         <Text color={GREEN} bold>●</Text> <Text color={BLUE} bold>■</Text> <Text bold>◆</Text>
-        <Text dimColor>  Lifts open{daysLeft === undefined ? '' : ` · ${countdown(daysLeft)}`}</Text>
+        <Text dimColor>  {[report(conditions, pistes) ?? 'Lifts open', daysLeft === undefined ? undefined : countdown(daysLeft)].filter(Boolean).join(' · ')}</Text>
       </Text>
     )
     if (e.props.text === null) {
