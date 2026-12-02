@@ -522,22 +522,9 @@ const STYLE: ThemeStyle = {
   AssistantMessage: {
     color: 'text-primary',
     backgroundColor: 'surface-1',
+    radius: 12,
     padding: 16,
-    paddingTop: 28,
     shadow: { x: 0, y: 2, blur: 8, color: '#00000033' },
-    fill: {
-      vector: {
-        viewBox: 96,
-        slice: [32, 40, 16, 16],
-        paths: [
-          { d: 'M12 0H84Q96 0 96 12V84Q96 96 84 96H12Q0 96 0 84V12Q0 0 12 0Z', color: 'surface-1' },
-          { d: 'M60 24L71 9L77 16L83 8L95 24Z', color: '#4f7396' },
-          { d: 'M68.4 12.7L71 9L73.8 12.8L72.2 12L70.6 13.6Z', color: '#ffffff' },
-          { d: 'M80.4 11.5L83 8L85.8 11.8L84.2 11L82.4 12.6Z', color: '#ffffff' },
-          { d: 'M83 9Q80 16 76 18T72 24', strokeWidth: 1.2, color: '#1f6fb2' },
-        ],
-      },
-    },
   },
   ToolUse: { backgroundColor: 'surface-1', radius: 6, paddingX: 10, paddingY: 4 },
 }
